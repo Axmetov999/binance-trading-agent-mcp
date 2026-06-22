@@ -1,43 +1,50 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import pino from "pino";
 import { configEnv } from "./config.js";
 import { BinanceClient } from "./binance/client.js";
-import { MarketDataService } from "./services/marketData.js";
-import { AccountService } from "./services/account.js";
-import { registerSpotTools } from "./tools/spot.js";
-import { registerFuturesTools } from "./tools/futures.js";
-import {
-  registerSpotAccountTools,
-  registerFuturesAccountTools,
-} from "./tools/account.js";
+import { MarketDataService } from "./services/marketDataService.js";
+import { AccountService } from "./services/accountService.js";
+import { registerGetSpotPrice } from "./tools/getSpotPrice.js";
+import { registerGetKlines } from "./tools/getKlines.js";
+import { registerGetOrderBook } from "./tools/getOrderBook.js";
+import { registerGetSymbolRules } from "./tools/getSymbolRules.js";
+import { registerGetAccountBalances } from "./tools/getAccountBalances.js";
+import { registerGetOpenOrders } from "./tools/getOpenOrders.js";
+import { registerGetTradeHistory } from "./tools/getTradeHistory.js";
+import { createLogger } from "./logger.js";
 
-const logger = pino({ name: "binance-mcp" });
+const logger = createLogger("binance-mcp");
 
 async function main(): Promise<void> {
-  const spotClient = new BinanceClient(configEnv.spot);
-  const futuresClient = new BinanceClient(configEnv.futures);
+  const client = new BinanceClient({
+    baseUrl: configEnv.baseUrl,
+    apiKey: configEnv.apiKey,
+    apiSecret: configEnv.apiSecret,
+    recvWindowMs: configEnv.recvWindowMs,
+    requestTimeoutMs: configEnv.requestTimeoutMs,
+  });
 
-  await Promise.all([spotClient.init(), futuresClient.init()]);
+  await client.init();
 
-  const marketData = new MarketDataService(spotClient);
-  const account = new AccountService(spotClient);
-  const futuresMarketData = new MarketDataService(futuresClient);
-  const futuresAccount = new AccountService(futuresClient);
+  const marketData = new MarketDataService(client);
+  const account = new AccountService(client);
 
   const server = new McpServer({
     name: "binance-testnet",
     version: "1.0.0",
   });
 
-  registerSpotTools(server, marketData);
-  registerFuturesTools(server, futuresMarketData);
-  registerSpotAccountTools(server, account);
-  registerFuturesAccountTools(server, futuresAccount);
+  registerGetSpotPrice(server, marketData);
+  registerGetKlines(server, marketData);
+  registerGetOrderBook(server, marketData);
+  registerGetSymbolRules(server, marketData);
+  registerGetAccountBalances(server, account);
+  registerGetOpenOrders(server, account);
+  registerGetTradeHistory(server, account);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  logger.info("MCP server started on stdio");
+  logger.info("MCP server started on stdio (7 tools registered)");
 }
 
 main().catch((err) => {

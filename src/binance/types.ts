@@ -5,24 +5,31 @@ export interface BinanceErrorResponse {
 
 export interface SpotPrice {
   symbol: string;
-  price: string;
+  price: number;
+  priceChangePercent24h: number;
+  bidPrice: number;
+  askPrice: number;
+  highPrice24h: number;
+  lowPrice24h: number;
+  volume24h: number;
+  quoteVolume24h: number;
 }
 
 export interface Kline {
   openTime: number;
-  open: string;
-  high: string;
-  low: string;
-  close: string;
-  volume: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
   closeTime: number;
-  quoteAssetVolume: string;
+  quoteAssetVolume: number;
   trades: number;
 }
 
 export interface OrderBookEntry {
-  price: string;
-  quantity: string;
+  price: number;
+  quantity: number;
 }
 
 export interface OrderBook {
@@ -31,62 +38,43 @@ export interface OrderBook {
   asks: OrderBookEntry[];
 }
 
-export interface SymbolInfo {
+export interface SymbolRules {
   symbol: string;
   baseAsset: string;
   quoteAsset: string;
-  filters: Record<string, unknown>[];
+  minQty: number;
+  stepSize: number;
+  tickSize: number;
+  minNotional: number;
 }
 
 export interface Balance {
   asset: string;
-  free: string;
-  locked: string;
+  free: number;
+  locked: number;
+}
+
+export interface AccountInfo {
+  balances: Balance[];
+  canTrade: boolean;
 }
 
 export interface OpenOrder {
-  symbol: string;
   orderId: number;
+  symbol: string;
   side: string;
   type: string;
-  price: string;
-  origQty: string;
-  executedQty: string;
+  price: number;
+  origQty: number;
+  executedQty: number;
   status: string;
-  time: number;
 }
 
 export interface Trade {
-  symbol: string;
-  id: number;
-  orderId: number;
-  price: string;
-  qty: string;
-  quoteQty: string;
-  commission: string;
+  price: number;
+  qty: number;
+  commission: number;
   commissionAsset: string;
+  isBuyer: boolean;
   time: number;
-}
-
-export interface FuturesPosition {
-  symbol: string;
-  positionAmt: string;
-  entryPrice: string;
-  markPrice: string;
-  unRealizedProfit: string;
-  leverage: string;
-  positionSide: string;
-}
-
-export interface FuturesBalance {
-  asset: string;
-  walletBalance: string;
-  availableBalance: string;
-  unrealizedProfit: string;
-}
-
-export interface FundingRate {
-  symbol: string;
-  fundingRate: string;
-  fundingTime: number;
 }
