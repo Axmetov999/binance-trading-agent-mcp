@@ -3,7 +3,7 @@
 > A safety-first **Model Context Protocol (MCP) server** that connects any LLM client (Claude, Cursor, custom agents) to the **Binance Spot API** — with a hard focus on guardrails, testnet-first development, and auditable order flow.
 
 <p>
-  <img alt="status" src="https://img.shields.io/badge/status-WIP-yellow">
+  <img alt="status" src="https://img.shields.io/badge/status-Phase%201--done-brightgreen">
   <img alt="protocol" src="https://img.shields.io/badge/protocol-MCP-blue">
   <img alt="exchange" src="https://img.shields.io/badge/exchange-Binance%20Spot-f0b90b">
   <img alt="safety" src="https://img.shields.io/badge/mode-testnet--first-green">
@@ -12,105 +12,161 @@
 
 ---
 
-## ✨ Why this project
+## Phase 1 — Read-Only Tools
 
-There is **no official Binance MCP server**. This project implements a thin, well-tested MCP adapter on top of the official Binance REST/WebSocket API, so an LLM agent can read market data and (optionally) place orders **through a strict risk/policy layer** — never directly.
-
-The goal of v1 is **safe infrastructure and analysis**, not a "money-printing robot." An LLM is not a trading strategy; the architecture is designed so strategy can be added, backtested, and gated behind explicit confirmation and limits.
-
-## 🧱 Architecture
-
-```mermaid
-flowchart TD
-    A["LLM client (agent / Claude / Cursor)"] -->|MCP (JSON-RPC)| B["MCP server"]
-    B --> R["Risk / Policy layer<br/>allowlist · limits · confirm · kill switch"]
-    R --> C["Domain services<br/>marketData · account · order"]
-    C --> D["Binance client<br/>signing · timestamp · retries · error parsing"]
-    D --> E["Binance REST / WebSocket API"]
-```
-
-**Layered design**
-
-- **Layer 1 — Binance client:** request signing (Ed25519), `timestamp`/`recvWindow` handling, retry/backoff, request-weight accounting, error parsing.
-- **Layer 2 — Domain services:** `marketDataService`, `accountService`, `orderService` (futures later).
-- **Layer 3 — MCP tools:** each tool calls a domain service (never Binance directly) → easy to test and swap.
-- **Cross-cutting — Risk/Policy layer:** symbol allowlist, per-order & daily notional limits, mandatory confirmation, full audit logging, kill switch.
-
-## 🔐 Safety model (built in before any trading code)
-
-- Two separate API keys: **read-only** and **trading-only**
-- **Withdrawals disabled** at the Binance API level
-- **IP allowlist** on keys; keys live server-side only, never in the MCP client
-- **Symbol allowlist** (e.g. `BTCUSDT`, `ETHUSDT`, `BNBUSDT`)
-- Per-order and per-day **notional limits**
-- `dry_run=true` by default; **explicit confirmation** required for `place_order`
-- Pre-trade validation against Binance exchange filters (`LOT_SIZE`, `MIN_NOTIONAL`, `PRICE_FILTER`, `STEP_SIZE`)
-- Idempotency via `clientOrderId`
-- Full audit log: who / when / which tool / params / Binance response
-- **Kill switch** to halt trading instantly
-
-## 🧰 MVP tools (Spot)
+7 read-only MCP tools for reading market data and account info on Binance Spot Testnet.
 
 | Tool | Type | Input | Purpose |
 |------|------|-------|---------|
-| `get_spot_price` | read | symbol | price, 24h change, bid/ask |
-| `get_klines` | read | symbol, interval, limit | candles |
-| `get_order_book` | read | symbol, limit | order book |
-| `get_symbol_rules` | read | symbol | minQty, stepSize, tickSize, minNotional |
-| `get_account_balances` | read (private) | — | free/locked balances |
-| `get_open_orders` | read (private) | symbol? | open orders |
-| `get_trade_history` | read (private) | symbol?, limit | recent trades |
-| `preview_spot_order` | dry-run | symbol, side, type, qty/quoteQty, price? | pre-trade calculation |
-| `place_spot_order` | trade | symbol, side, type, qty, price?, tif | place order |
-| `cancel_spot_order` | trade | symbol, orderId | cancel order |
+| `get_spot_price` | public | symbol | price, 24h change, bid/ask, high/low, volume |
+| `get_klines` | public | symbol, interval, limit | candlestick data |
+| `get_order_book` | public | symbol, limit | order book depth |
+| `get_symbol_rules` | public | symbol | minQty, stepSize, tickSize, minNotional |
+| `get_account_balances` | private | hideZero | free/locked balances, canTrade |
+| `get_open_orders` | private | symbol? | open orders |
+| `get_trade_history` | private | symbol, limit | recent trades |
 
-**Not in v1:** futures, margin, OCO, user data stream, autonomous trading without confirmation.
+**Not in Phase 1:** order placement/cancellation, futures, margin, OCO, websockets, autonomous actions.
 
-## 🗺️ Roadmap
+## Architecture
 
-- [x] **Phase 0** — Spec, repo init, Binance Spot **Testnet** keys, language choice
-- [ ] **Phase 1** — Binance client + read-only tools (prices, klines, order book, balances, open orders, trade history, symbol rules)
+```
+src/
+  binance/            Layer 1 — Binance HTTP client
+    client.ts         signedRequest / publicRequest, retry, timeout
+    signing.ts        HMAC SHA256
+    errors.ts         typed error classes
+    rateLimiter.ts    weight tracking + backoff
+    types.ts          response types
+  services/           Layer 2 — domain services (normalization)
+    marketDataService.ts
+    accountService.ts
+  tools/              Layer 3 — MCP tools (1 file = 1 tool)
+    getSpotPrice.ts ... getTradeHistory.ts
+  config.ts           .env validation (zod)
+  logger.ts           structured JSON logging
+  server.ts           MCP server registration
+tests/
+  unit/               signing, errors, rateLimiter, services, client
+```
+
+## Getting started
+
+```bash
+# 1. Install
+npm install
+
+# 2. Configure (Binance Spot TESTNET keys)
+cp .env.example .env
+# Edit .env with your testnet keys
+
+# 3. Run the MCP server
+npm run dev
+```
+
+### Connect to Claude Desktop
+
+Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "binance": {
+      "command": "npx",
+      "args": ["tsx", "/path/to/binance-trading-agent-mcp/src/server.ts"]
+    }
+  }
+}
+```
+
+### Connect to Cursor
+
+Add to `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "binance": {
+      "command": "npx",
+      "args": ["tsx", "/path/to/binance-trading-agent-mcp/src/server.ts"]
+    }
+  }
+}
+```
+
+## Example tool calls
+
+**Get BTC price:**
+```
+tool: get_spot_price
+args: { "symbol": "BTCUSDT" }
+```
+
+**Get 1h klines (last 100 candles):**
+```
+tool: get_klines
+args: { "symbol": "BTCUSDT", "interval": "1h", "limit": 100 }
+```
+
+**Get order book (top 20 levels):**
+```
+tool: get_order_book
+args: { "symbol": "ETHUSDT", "limit": 20 }
+```
+
+**Get symbol trading rules:**
+```
+tool: get_symbol_rules
+args: { "symbol": "BTCUSDT" }
+```
+
+**Get account balances:**
+```
+tool: get_account_balances
+args: { "hideZero": true }
+```
+
+**Get open orders:**
+```
+tool: get_open_orders
+args: { "symbol": "BTCUSDT" }
+```
+
+**Get trade history:**
+```
+tool: get_trade_history
+args: { "symbol": "BTCUSDT", "limit": 50 }
+```
+
+## Tests
+
+```bash
+# Run all unit tests
+npm test
+
+# Watch mode
+npm run test:watch
+```
+
+## Tech stack
+
+- **Language:** TypeScript (Node 20+)
+- **Protocol:** Model Context Protocol (MCP)
+- **Exchange API:** Binance Spot REST
+- **Tooling:** vitest, zod, pino
+
+## Roadmap
+
+- [x] **Phase 1** — Binance client + 7 read-only tools
 - [ ] **Phase 2** — Safe testnet trading: risk/policy layer, `preview`/`place`/`cancel`, full logging
 - [ ] **Phase 3** — Strategy design + backtesting on historical klines + paper trading
 - [ ] **Phase 4** — *(optional)* minimal real-money trading with strict limits
 - [ ] **Phase 5** — *(optional)* futures support
 
-## 🛠️ Tech stack
-
-- **Language:** TypeScript (Node 20+) — Python alternative available
-- **Protocol:** Model Context Protocol (MCP)
-- **Exchange API:** Binance Spot REST + WebSocket
-- **Tooling:** strict typing, unit tests for the client & risk layer, structured logging
-
-## 🚀 Getting started
-
-> Testnet-first. Do **not** point this at a real-money account until Phase 3+ is complete.
-
-```bash
-# 1. Clone
-git clone https://github.com/<your-username>/binance-trading-agent-mcp.git
-cd binance-trading-agent-mcp
-
-# 2. Install
-npm install
-
-# 3. Configure (Binance Spot TESTNET keys)
-cp .env.example .env
-#   BINANCE_API_KEY=...        (testnet)
-#   BINANCE_API_SECRET=...     (testnet)
-#   BINANCE_BASE_URL=https://testnet.binance.vision
-#   DRY_RUN=true
-
-# 4. Run the MCP server
-npm run dev
-```
-
-Then register the server in your MCP client (Claude Desktop / Cursor) and call the read-only tools first.
-
-## ⚠️ Disclaimer
+## Disclaimer
 
 This is engineering infrastructure, **not financial advice**. Automated trading with real funds carries real risk of loss. Use the Binance **Testnet** and `dry_run` mode by default. You are solely responsible for any keys, funds, strategy, and regulatory compliance in your jurisdiction.
 
-## 📄 License
+## License
 
 MIT
